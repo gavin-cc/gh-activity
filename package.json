@@ -1,0 +1,1 @@
+{"author":"gavin-cc","bin":{"gh-activity":"./main.js"},"description":"Report a GitHub user's public activity from the terminal. No token needed.","engines":{"node":">=18"},"license":"MIT","name":"gh-activity","repository":{"type":"git","url":"https://github.com/gavin-cc/gh-activity"},"type":"module","version":"0.1.0"}
