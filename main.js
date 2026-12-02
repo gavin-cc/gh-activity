@@ -10,25 +10,29 @@ const TOP_REPOS = 10;
 const RECENT_EVENTS = 10;
 
 function printUsage() {
-  console.log(`Usage: gh-activity <username> [--output <file>]
+  console.log(`Usage: gh-activity <username> [--output <file>] [--json]
 
   <username>       GitHub username to report on
-  --output <file>  also write the report as Markdown to <file>
+  --output <file>  also write the report to <file>
   -o <file>        short form of --output
+  --json           output JSON instead of text/Markdown
   --help, -h       show this help
 
 Examples:
   gh-activity torvalds
-  gh-activity gavin-cc --output report.md`);
+  gh-activity gavin-cc --output report.md
+  gh-activity gavin-cc --json --output report.json`);
 }
 
 function parseArgs(argv) {
-  const args = { username: null, output: null };
+  const args = { username: null, output: null, json: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--help" || a === "-h") {
       printUsage();
       process.exit(0);
+    } else if (a === "--json") {
+      args.json = true;
     } else if (a === "--output" || a === "-o") {
       const next = argv[++i];
       if (!next) {
@@ -159,8 +163,43 @@ function renderMarkdown(r) {
   return lines.join("\n");
 }
 
+function renderJson(r) {
+  const u = r.user;
+  return JSON.stringify(
+    {
+      login: u.login,
+      name: u.name ?? null,
+      bio: u.bio ?? null,
+      location: u.location ?? null,
+      profile: u.html_url,
+      joined: fmtDate(u.created_at),
+      followers: u.followers,
+      following: u.following,
+      publicRepos: r.repoCount,
+      totalStars: r.totalStars,
+      topRepos: r.top.map((repo) => ({
+        name: repo.name,
+        stars: repo.stargazers_count,
+        forks: repo.forks_count,
+        language: repo.language ?? null,
+        description: repo.description ?? null,
+        url: repo.html_url,
+        updated: fmtDate(repo.updated_at),
+      })),
+      recentEvents: r.recent.map((ev) => ({
+        date: fmtDate(ev.created_at),
+        type: String(ev.type ?? "").replace(/Event$/, ""),
+        repo: ev.repo?.name ?? null,
+      })),
+      apiRequestsLeft: r.remaining != null ? Number(r.remaining) : null,
+    },
+    null,
+    2
+  );
+}
+
 async function main() {
-  const { username, output } = parseArgs(process.argv.slice(2));
+  const { username, output, json } = parseArgs(process.argv.slice(2));
   const name = encodeURIComponent(username);
   try {
     const { data: user, remaining } = await fetchJson(`${API}/users/${name}`);
@@ -169,10 +208,18 @@ async function main() {
       fetchJson(`${API}/users/${name}/events/public?per_page=30`),
     ]);
     const report = buildReport(user, repos, events, remaining);
-    console.log(renderText(report));
-    if (output) {
-      await writeFile(output, renderMarkdown(report) + "\n", "utf8");
-      console.log(`\nSaved Markdown report to ${output}`);
+    if (json) {
+      console.log(renderJson(report));
+      if (output) {
+        await writeFile(output, renderJson(report) + "\n", "utf8");
+        console.log(`\nSaved JSON report to ${output}`);
+      }
+    } else {
+      console.log(renderText(report));
+      if (output) {
+        await writeFile(output, renderMarkdown(report) + "\n", "utf8");
+        console.log(`\nSaved Markdown report to ${output}`);
+      }
     }
   } catch (err) {
     console.error(`Error: ${err.message}`);

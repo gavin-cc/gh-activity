@@ -28,12 +28,14 @@ node main.js <username>
 ```sh
 gh-activity torvalds
 gh-activity gavin-cc --output report.md
+gh-activity gavin-cc --json --output report.json
 ```
 
 Options:
 
 - `<username>` — GitHub username to report on (required)
-- `--output <file>` / `-o <file>` — also write the report as Markdown to `<file>`
+- `--output <file>` / `-o <file>` — also write the report to `<file>` (Markdown, or JSON when `--json` is given)
+- `--json` — output JSON instead of text/Markdown, for scripts and other tools
 - `--help` / `-h` — show usage
 
 Example output:
