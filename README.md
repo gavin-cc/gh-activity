@@ -63,8 +63,20 @@ Top 10 repos by stars:
 The tool explains problems in plain language and exits with code 1:
 
 - `No GitHub user with that name.` — check the spelling
-- `GitHub API rate limit reached (60 requests per hour without a token).` — wait a while; no token is used by design
+- `GitHub API rate limit reached (60 requests per hour without a token).` — wait a while, or set a token (below) to raise the limit to 5000/hour
+- `GitHub rejected the token (HTTP 401).` — the token in `GH_TOKEN` / `GITHUB_TOKEN` is invalid
 - `Could not reach GitHub (...)` — network / connection problem
+
+## Optional token
+
+Without a token, GitHub allows 60 API requests per hour. If you run the tool a lot, set a personal access token (no scopes needed, read-only) to raise that to 5000/hour:
+
+```sh
+export GH_TOKEN=ghp_your_token_here
+gh-activity torvalds
+```
+
+(`GITHUB_TOKEN` works too. The token is only sent to api.github.com, and only in the `Authorization` header.)
 
 ## Privacy
 

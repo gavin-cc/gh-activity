@@ -5,7 +5,11 @@
 import { writeFile } from "node:fs/promises";
 
 const API = "https://api.github.com";
+// Optional token (GH_TOKEN or GITHUB_TOKEN) raises the rate limit
+// from 60 to 5000 requests/hour. Without one, everything still works.
+const TOKEN = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || null;
 const HEADERS = { "User-Agent": "gh-activity", Accept: "application/vnd.github+json" };
+if (TOKEN) HEADERS.Authorization = `Bearer ${TOKEN}`;
 const TOP_REPOS = 10;
 const RECENT_EVENTS = 10;
 
@@ -68,16 +72,21 @@ async function fetchJson(url) {
     throw new Error(`Could not reach GitHub (${err.message}). Check your internet connection and try again.`);
   }
   const remaining = res.headers.get("x-ratelimit-remaining");
+  const limit = res.headers.get("x-ratelimit-limit");
+  if (res.status === 401) {
+    throw new Error("GitHub rejected the token (HTTP 401). Check GH_TOKEN / GITHUB_TOKEN and try again.");
+  }
   if (res.status === 404) {
     throw new Error("No GitHub user with that name. Check the spelling and try again.");
   }
   if (res.status === 403 && remaining === "0") {
-    throw new Error("GitHub API rate limit reached (60 requests per hour without a token). Wait a while and try again.");
+    const perHour = limit ?? (TOKEN ? "5000" : "60");
+    throw new Error(`GitHub API rate limit reached (${perHour} requests per hour${TOKEN ? " with a token" : " without a token"}). Wait a while and try again.`);
   }
   if (!res.ok) {
     throw new Error(`GitHub returned an unexpected error (HTTP ${res.status}). Try again later.`);
   }
-  return { data: await res.json(), remaining };
+  return { data: await res.json(), remaining, limit };
 }
 
 function fmtDate(iso) {
@@ -89,7 +98,7 @@ function eventLine(ev) {
   return `${fmtDate(ev.created_at)}  ${type}  ${ev.repo?.name ?? "?"}`;
 }
 
-function buildReport(user, repos, events, remaining) {
+function buildReport(user, repos, events, remaining, limit) {
   const top = [...repos]
     .sort((a, b) => b.stargazers_count - a.stargazers_count)
     .slice(0, TOP_REPOS);
@@ -100,6 +109,7 @@ function buildReport(user, repos, events, remaining) {
     totalStars: repos.reduce((n, r) => n + r.stargazers_count, 0),
     recent: events.slice(0, RECENT_EVENTS),
     remaining,
+    limit,
   };
 }
 
@@ -128,7 +138,8 @@ function renderText(r) {
   if (!r.recent.length) lines.push("  (no recent public events)");
   for (const ev of r.recent) lines.push(`  ${eventLine(ev)}`);
   if (r.remaining != null) {
-    lines.push("", `GitHub API requests left this hour: ${r.remaining}/60 (no token used)`);
+    const perHour = r.limit ?? (TOKEN ? "5000" : "60");
+    lines.push("", `GitHub API requests left this hour: ${r.remaining}/${perHour}${TOKEN ? " (token used)" : " (no token used)"}`);
   }
   return lines.join("\n");
 }
@@ -158,7 +169,8 @@ function renderMarkdown(r) {
   if (!r.recent.length) lines.push("No recent public events.");
   for (const ev of r.recent) lines.push(`- ${eventLine(ev)}`);
   if (r.remaining != null) {
-    lines.push("", `_GitHub API requests left this hour: ${r.remaining}/60 (no token used)._`);
+    const perHour = r.limit ?? (TOKEN ? "5000" : "60");
+    lines.push("", `_GitHub API requests left this hour: ${r.remaining}/${perHour}${TOKEN ? " (token used)" : " (no token used)"}._`);
   }
   return lines.join("\n");
 }
@@ -192,6 +204,8 @@ function renderJson(r) {
         repo: ev.repo?.name ?? null,
       })),
       apiRequestsLeft: r.remaining != null ? Number(r.remaining) : null,
+      apiRequestsPerHour: r.limit != null ? Number(r.limit) : (TOKEN ? 5000 : 60),
+      tokenUsed: Boolean(TOKEN),
     },
     null,
     2
@@ -202,12 +216,12 @@ async function main() {
   const { username, output, json } = parseArgs(process.argv.slice(2));
   const name = encodeURIComponent(username);
   try {
-    const { data: user, remaining } = await fetchJson(`${API}/users/${name}`);
+    const { data: user, remaining, limit } = await fetchJson(`${API}/users/${name}`);
     const [{ data: repos }, { data: events }] = await Promise.all([
       fetchJson(`${API}/users/${name}/repos?per_page=100&sort=updated`),
       fetchJson(`${API}/users/${name}/events/public?per_page=30`),
     ]);
-    const report = buildReport(user, repos, events, remaining);
+    const report = buildReport(user, repos, events, remaining, limit);
     if (json) {
       console.log(renderJson(report));
       if (output) {
