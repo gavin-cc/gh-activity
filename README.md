@@ -29,6 +29,7 @@ node main.js <username>
 gh-activity torvalds
 gh-activity gavin-cc --output report.md
 gh-activity gavin-cc --json --output report.json
+gh-activity gavin-cc --top 5 --events 5
 ```
 
 Options:
@@ -36,6 +37,8 @@ Options:
 - `<username>` — GitHub username to report on (required)
 - `--output <file>` / `-o <file>` — also write the report to `<file>` (Markdown, or JSON when `--json` is given)
 - `--json` — output JSON instead of text/Markdown, for scripts and other tools
+- `--top <n>` — show the top n repos by stars (1–100, default 10)
+- `--events <n>` — show the n most recent public events (1–30, default 10)
 - `--help` / `-h` — show usage
 
 Example output:

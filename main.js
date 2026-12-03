@@ -10,26 +10,42 @@ const API = "https://api.github.com";
 const TOKEN = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || null;
 const HEADERS = { "User-Agent": "gh-activity", Accept: "application/vnd.github+json" };
 if (TOKEN) HEADERS.Authorization = `Bearer ${TOKEN}`;
-const TOP_REPOS = 10;
-const RECENT_EVENTS = 10;
+const DEFAULT_TOP_REPOS = 10;
+const DEFAULT_RECENT_EVENTS = 10;
 
 function printUsage() {
-  console.log(`Usage: gh-activity <username> [--output <file>] [--json]
+  console.log(`Usage: gh-activity <username> [--output <file>] [--json] [--top <n>] [--events <n>]
 
   <username>       GitHub username to report on
   --output <file>  also write the report to <file>
   -o <file>        short form of --output
   --json           output JSON instead of text/Markdown
+  --top <n>        show the top n repos by stars (1-100, default 10)
+  --events <n>     show the n most recent public events (1-30, default 10)
   --help, -h       show this help
 
 Examples:
   gh-activity torvalds
   gh-activity gavin-cc --output report.md
-  gh-activity gavin-cc --json --output report.json`);
+  gh-activity gavin-cc --json --output report.json
+  gh-activity gavin-cc --top 5 --events 5`);
+}
+
+function parseCount(flag, value, min, max) {
+  if (value == null) {
+    console.error(`Error: ${flag} needs a number.`);
+    process.exit(1);
+  }
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < min || n > max) {
+    console.error(`Error: ${flag} must be a whole number from ${min} to ${max}.`);
+    process.exit(1);
+  }
+  return n;
 }
 
 function parseArgs(argv) {
-  const args = { username: null, output: null, json: false };
+  const args = { username: null, output: null, json: false, top: DEFAULT_TOP_REPOS, events: DEFAULT_RECENT_EVENTS };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--help" || a === "-h") {
@@ -44,6 +60,10 @@ function parseArgs(argv) {
         process.exit(1);
       }
       args.output = next;
+    } else if (a === "--top") {
+      args.top = parseCount("--top", argv[++i], 1, 100);
+    } else if (a === "--events") {
+      args.events = parseCount("--events", argv[++i], 1, 30);
     } else if (a.startsWith("-")) {
       console.error(`Error: unknown option "${a}".`);
       printUsage();
@@ -98,16 +118,16 @@ function eventLine(ev) {
   return `${fmtDate(ev.created_at)}  ${type}  ${ev.repo?.name ?? "?"}`;
 }
 
-function buildReport(user, repos, events, remaining, limit) {
+function buildReport(user, repos, events, remaining, limit, topN = DEFAULT_TOP_REPOS, eventsN = DEFAULT_RECENT_EVENTS) {
   const top = [...repos]
     .sort((a, b) => b.stargazers_count - a.stargazers_count)
-    .slice(0, TOP_REPOS);
+    .slice(0, topN);
   return {
     user,
     top,
     repoCount: repos.length,
     totalStars: repos.reduce((n, r) => n + r.stargazers_count, 0),
-    recent: events.slice(0, RECENT_EVENTS),
+    recent: events.slice(0, eventsN),
     remaining,
     limit,
   };
@@ -213,7 +233,7 @@ function renderJson(r) {
 }
 
 async function main() {
-  const { username, output, json } = parseArgs(process.argv.slice(2));
+  const { username, output, json, top, events } = parseArgs(process.argv.slice(2));
   const name = encodeURIComponent(username);
   try {
     const { data: user, remaining, limit } = await fetchJson(`${API}/users/${name}`);
@@ -221,7 +241,7 @@ async function main() {
       fetchJson(`${API}/users/${name}/repos?per_page=100&sort=updated`),
       fetchJson(`${API}/users/${name}/events/public?per_page=30`),
     ]);
-    const report = buildReport(user, repos, events, remaining, limit);
+    const report = buildReport(user, repos, events, remaining, limit, top, events);
     if (json) {
       console.log(renderJson(report));
       if (output) {
